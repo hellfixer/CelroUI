@@ -420,6 +420,20 @@ icon(close, "close", 10, 3, 20, WHITE)
 local content = create("CanvasGroup",{Name="Content",Position=UDim2.fromOffset(0,42),
     Size=UDim2.fromOffset(W,H-42),BackgroundTransparency=1,GroupTransparency=0},shell)
 local paper = frame(content, "FrostedCanvas", 10, 0, W - 20, H - 52, WHITE, 0.07, 9)
+local function tabVisual(tab,visual,floatLayer,kind)
+    floatLayer.AnchorPoint=Vector2.new(0.5,0.5)
+    local tabOrb=orb(floatLayer,"TabOrb",10,12,44,false,kind)
+    tabOrb.AnchorPoint=Vector2.new(0.5,0.5);tabOrb.Position=UDim2.fromOffset(192,128)
+    local iconScale=create("UIScale",{Scale=1},tabOrb)
+    local alphaObjects={}
+    for _,object in ipairs(visual:GetDescendants()) do
+        local property=object:IsA("UIStroke") and "Transparency" or object:IsA("GuiObject") and "BackgroundTransparency"
+        if property then table.insert(alphaObjects,{Object=object,Property=property,Base=object[property]}) end
+    end
+    local ball=tabOrb.Orb
+    return {Button=tab,Visual=visual,Orb=tabOrb,IconScale=iconScale,
+        FloatLayer=floatLayer,AlphaObjects=alphaObjects,DefaultIcon=ball:FindFirstChild("Icon_"..kind)}
+end
 gradient(paper, {{0, rgb(235,251,255)}, {0.64, rgb(219,242,245)}, {1, rgb(198,230,229)}})
 stroke(paper, WHITE, 0.06, 1)
 
@@ -434,18 +448,17 @@ for slot,item in ipairs({{"Overview","home",1},{"Player","person",2},{"Visuals",
     -- An offset pivot moves the orb through a tiny GPU-transformed arc.
     -- Its layout position stays fixed instead of stepping between rounded pixels.
     local floatLayer=frame(visual,"FloatLayer",-32,33,256,256,WHITE,1)
-    floatLayer.AnchorPoint=Vector2.new(0.5,0.5)
-    local tabOrb=orb(floatLayer,"TabOrb",10,12,44,false,item[2])
-    tabOrb.AnchorPoint=Vector2.new(0.5,0.5);tabOrb.Position=UDim2.fromOffset(192,128)
-    local iconScale=create("UIScale",{Scale=1},tabOrb)
-    local alphaObjects={}
-    for _,object in ipairs(visual:GetDescendants()) do
-        local property=object:IsA("UIStroke") and "Transparency" or object:IsA("GuiObject") and "BackgroundTransparency"
-        if property then table.insert(alphaObjects,{Object=object,Property=property,Base=object[property]}) end
+    tabButtons[index]=tabVisual(tab,visual,floatLayer,item[2])
+end
+local customTabs,customTabWidths={},{}
+local function tabIndex(ref)
+    if type(ref)=="table" then
+        if customTabs[ref.Index]==ref then return ref.Index end
+        return nil
     end
-    local ball=tabOrb.Orb
-    tabButtons[index] = { Button=tab, Visual=visual, Orb=tabOrb, IconScale=iconScale,
-        FloatLayer=floatLayer,AlphaObjects=alphaObjects,DefaultIcon=ball:FindFirstChild("Icon_"..item[2]) }
+    if ref=="Overview" then return 1 end
+    if ref=="Tab 2" then return 2 end
+    return tonumber(ref) or table.find(state.PageNames,ref)
 end
 do
     -- Lucide sprites from https://github.com/latte-soft/lucide-roblox/blob/master/tarmac-manifest.toml
@@ -2174,12 +2187,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
     function api.SetTabIcon(first,tabName,iconName)
         if first~=api then iconName=tabName;tabName=first end
         if not alive then return false end
-        local index=tonumber(tabName)
-        if not index then
-            if tabName=="Overview" then index=1
-            elseif tabName=="Tab 2" then index=2
-            else index=table.find(state.PageNames,tabName) end
-        end
+        local index=tabIndex(tabName)
         local tab=index and tabButtons[index]
         if not tab then return false end
         local original=tab.DefaultIcon
@@ -2212,7 +2220,63 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
         return true
     end
 end
+local function fitNavigationTab(tab,buttonHeight,travel)
+    local button=tab.Button
+    local caption=button:FindFirstChild("TabName")
+    local width=button.Size.X.Offset
+    local iconHeight=buttonHeight-(caption and caption.Size.Y.Offset or 0)
+    local floatSize=iconHeight-2*travel
+    button.Position=UDim2.fromOffset(button.Position.X.Offset,0)
+    button.Size=UDim2.fromOffset(width,buttonHeight)
+    if caption then caption.Position=UDim2.fromOffset(caption.Position.X.Offset,iconHeight) end
+    tab.Visual.Position=UDim2.fromOffset(0,0)
+    tab.Visual.Size=UDim2.fromOffset(width,iconHeight)
+    tab.FloatLayer.Position=UDim2.fromScale(0.5,0.5)
+    tab.FloatLayer.Size=UDim2.fromOffset(floatSize,floatSize)
+    tab.Orb.Position=UDim2.fromScale(0.5,0.5)
+    tab.Travel=travel
+    -- Leave a pixel on each side of the scaled rim and its 1 px stroke.
+    tab.SelectedScale=math.min(1.25,(floatSize-2)/(tab.Orb.Size.X.Offset+2))
+end
+local tabStride,tabWidth,scrollTravel=98,94,2
+local function addTabCaption(button,name)
+    local caption=label(button,"TabName",name,0,0,tabWidth,17,13,INK,true)
+    caption.TextXAlignment=Enum.TextXAlignment.Center
+end
+local function fitNavigation()
+    local scrolling=tabs:IsA("ScrollingFrame")
+    local stripHeight=scrolling and 78 or 66
+    local buttonHeight=stripHeight-(scrolling and tabs.ScrollBarThickness or 0)
+    local travel=scrolling and scrollTravel or 3
+    local edition=tabs:FindFirstChild("Edition")
+    if edition then
+        edition.Position=UDim2.fromOffset(edition.Position.X.Offset,edition.Position.Y.Offset+tabs.Position.Y.Offset)
+    end
+    tabs.Position=UDim2.fromOffset(tabs.Position.X.Offset,0)
+    tabs.Size=UDim2.fromOffset(tabs.Size.X.Offset,stripHeight)
+    if scrolling then
+        local divider=content:FindFirstChild("ToolbarDivider")
+        local highlight=content:FindFirstChild("ToolbarHighlight")
+        if divider then divider.Position=UDim2.fromOffset(divider.Position.X.Offset,stripHeight) end
+        if highlight then highlight.Position=UDim2.fromOffset(highlight.Position.X.Offset,stripHeight+1) end
+    end
+
+    for _,tab in ipairs(tabButtons) do fitNavigationTab(tab,buttonHeight,travel) end
+end
+local function revealTab(index)
+    if not tabs:IsA("ScrollingFrame") then return end
+    local button=tabButtons[index].Button
+    local scale=uiScale.Scale
+    local left=button.Position.X.Offset*scale
+    local right=left+button.Size.X.Offset*scale
+    local offset=tabs.CanvasPosition.X
+    local width=tabs.Size.X.Offset*scale
+    local maximum=math.max(0,tabs.CanvasSize.X.Offset*scale-width)
+    local target=math.clamp(math.clamp(offset,right-width,left),0,maximum)
+    if offset~=target then tabs.CanvasPosition=Vector2.new(target,0) end
+end
 function state.RefreshNavigation()
+    if not state.NavigationSignature then fitNavigation() end
     local moving=preferences.Animations and not state.Hidden and not state.Minimized
     local signature=tostring(state.SelectedTab)..":"..tostring(moving)..":"..tostring(preferences.Animations)
     if state.NavigationSignature==signature then return end
@@ -2221,20 +2285,20 @@ function state.RefreshNavigation()
         cancelTask(tab.FloatTask)
         if activeTweens[tab.FloatLayer] then activeTweens[tab.FloatLayer]:Cancel();activeTweens[tab.FloatLayer]=nil end
         local selected=index==state.SelectedTab
-        tween(tab.IconScale,{Scale=selected and 1.25 or 1},0.22)
+        tween(tab.IconScale,{Scale=selected and tab.SelectedScale or 1},0.22)
         if selected and moving then
-            tween(tab.FloatLayer,{Rotation=-2.6},0.2)
+            tween(tab.FloatLayer,{Position=UDim2.new(0.5,0,0.5,-tab.Travel)},0.2)
             tab.FloatTask=schedule(0.22,function()
                 if state.NavigationSignature~=signature or state.SelectedTab~=index then return end
                 if activeTweens[tab.FloatLayer] then activeTweens[tab.FloatLayer]:Cancel() end
                 local animation=TweenService:Create(tab.FloatLayer,
                     TweenInfo.new(1.5,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),
-                    {Rotation=2.6})
+                    {Position=UDim2.new(0.5,0,0.5,tab.Travel)})
                 activeTweens[tab.FloatLayer]=animation
                 animation:Play()
             end)
         else
-            tween(tab.FloatLayer,{Rotation=0},0.18)
+            tween(tab.FloatLayer,{Position=UDim2.fromScale(0.5,0.5)},0.18)
         end
     end
 end
@@ -2320,6 +2384,10 @@ local pageList = { main, second, settingsPage, visualsPage, automationPage }
 local tabNames = state.PageNames
 local function selectPage(index)
     if not alive then return end
+    if type(index)=="table" then
+        index=tabIndex(index)
+        if not index then return false end
+    end
     if index=="Tab 2" then index=2 end -- Legacy API alias.
     if type(index) == "string" then index = table.find(tabNames, index) end
     index = math.clamp(tonumber(index) or 1, 1, #pageList)
@@ -2354,6 +2422,7 @@ local function selectPage(index)
         end
     end
     state.RefreshNavigation()
+    revealTab(index)
     if preferences.Animations then
         state.PageTask = schedule(0.19, function()
             if state.Generation == generation then
@@ -2623,6 +2692,87 @@ function api.Restore() setMinimized(false) end
 api.Gui = gui
 connect(close.Activated, api.Destroy)
 
+function api.AddTab(first,secondOptions)
+    assert(alive,"Aero has been destroyed")
+    local options=first==api and secondOptions or first
+    if type(options)=="string" then options={Name=options} end
+    assert(type(options)=="table" and type(options.Name)=="string","Tab options must include a Name")
+    local name=options.Name:match("^%s*(.-)%s*$")
+    assert(name~="" and not name:find("%c") and not tonumber(name),"Tab Name must be a nonempty, nonnumeric label")
+    local existing=tabIndex(name)
+    if existing then
+        assert(customTabs[existing],"Aero: Tab '"..name.."' already exists")
+        return customTabs[existing]
+    end
+
+    local converted=not tabs:IsA("ScrollingFrame")
+    if converted then
+        local previous=tabs
+        tabs=create("ScrollingFrame",{
+            Name="Navigation",Position=previous.Position,Size=previous.Size,
+            BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,
+            ScrollBarImageColor3=rgb(102,161,180),ScrollingDirection=Enum.ScrollingDirection.X,Active=true,
+        },content)
+        local ordered={}
+        for index,entry in ipairs(tabButtons) do table.insert(ordered,{Index=index,Button=entry.Button}) end
+        table.sort(ordered,function(a,b) return a.Button.Position.X.Offset<b.Button.Position.X.Offset end)
+        for slot,entry in ipairs(ordered) do
+            local button=entry.Button
+            button.Parent=tabs
+            button.Position=UDim2.fromOffset((slot-1)*tabStride,0)
+            button.Size=UDim2.fromOffset(tabWidth,button.Size.Y.Offset)
+            addTabCaption(button,tabNames[entry.Index])
+        end
+        previous:Destroy()
+    end
+
+    local index=#pageList+1
+    local button=create("TextButton",{
+        Name="Tab"..index,Text="",BackgroundTransparency=1,
+        BorderSizePixel=0,AutoButtonColor=false,Active=true,Selectable=true,
+        Position=UDim2.fromOffset((index-1)*tabStride,0),Size=UDim2.fromOffset(tabWidth,0),
+    },tabs)
+    addTabCaption(button,name)
+    local visual=frame(button,"IconVisual",0,0,tabWidth,0,WHITE,1)
+    local floatLayer=frame(visual,"FloatLayer",0,0,0,0,WHITE,1)
+    local entry=tabVisual(button,visual,floatLayer,"grid")
+    tabButtons[index]=entry
+    connect(button.Activated,function() selectPage(index) end,button)
+
+    local page=create("CanvasGroup",{
+        Name="CustomPage"..index,Size=UDim2.fromScale(1,1),BackgroundTransparency=1,
+        GroupTransparency=0,Visible=false,Interactable=false,
+    },pages)
+    local width=pages.Size.X.Offset
+    label(page,"Heading",name,4,0,width-8,35,27,INK,true)
+    local container=create("ScrollingFrame",{
+        Name="Controls",Position=UDim2.fromOffset(0,48),Size=UDim2.fromOffset(width,pages.Size.Y.Offset-56),
+        BackgroundTransparency=1,BorderSizePixel=0,CanvasSize=UDim2.fromOffset(0,0),
+        ScrollBarThickness=5,ScrollBarImageColor3=rgb(102,161,180),
+        Active=true,ScrollingDirection=Enum.ScrollingDirection.Y,
+    },page)
+    tabNames[index]=name
+    pageList[index]=page
+    customTabWidths[container]=width-12
+
+    local tab={Name=name,Index=index,Page=page,Container=container}
+    function tab:Select() return selectPage(index) end
+    function tab:SetIcon(iconName) return api.SetTabIcon(index,iconName) end
+    function tab:SetDisabled(disabled) return api.SetTabDisabled(index,disabled) end
+    customTabs[index]=table.freeze(tab)
+
+    tabs.CanvasSize=UDim2.fromOffset(index*tabStride,0)
+    if converted then
+        state.NavigationSignature=nil
+        state.RefreshNavigation()
+    else
+        fitNavigationTab(entry,tabs.Size.Y.Offset-tabs.ScrollBarThickness,scrollTravel)
+    end
+    if options.Icon~=nil then tab:SetIcon(options.Icon) end
+    if options.Disabled==true then tab:SetDisabled(true) end
+    return tab
+end
+
 -- Notification cards live outside the window, so they can remain visible while hidden.
 do
     local dock = frame(gui, "NotificationDock", 0, 0, 344, 600, WHITE, 1)
@@ -2758,10 +2908,13 @@ do
             assert(existing.Kind==kind,"Aero: Id '"..id.."' is already used by another control type")
             return existing,false
         end
-        local parent=options.Parent or featureScroller
+        local target=not options.Parent and customTabs[tabIndex(options.Tab)]
+        local parent=options.Parent or (target and target.Container) or featureScroller
         assert(parent:IsDescendantOf(gui),"Control Parent must belong to this Aero interface")
-        if not options.Parent then assert(options.Tab==nil or options.Tab==2 or options.Tab=="Tab 2" or options.Tab=="Player","Default controls target Player") end
-        local width=options.Width or (parent==featureScroller and 834 or parent.Size.X.Offset)
+        if not options.Parent and not target then
+            assert(options.Tab==nil or options.Tab==2 or options.Tab=="Tab 2" or options.Tab=="Player","Unknown control tab")
+        end
+        local width=options.Width or customTabWidths[parent] or (parent==featureScroller and 834 or parent.Size.X.Offset)
         local group=groupFor(parent,width)
         local object=frame(parent,id,0,0,width,height,WHITE,0.12,8)
         gradient(object,{{0,rgb(250,255,255)},{1,rgb(225,241,243)}})
@@ -3518,7 +3671,7 @@ do
     function api.SetTabDisabled(first,index,value)
         if not alive then return false end
         if first~=api then value=index;index=first end
-        index=tonumber(index)
+        index=tabIndex(index)
         if not tabButtons[index] then return false end
         value=value==true
         state.TabDisabled=state.TabDisabled or {}
