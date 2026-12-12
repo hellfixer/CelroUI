@@ -1,4 +1,4 @@
--- Run this file on its own to load Aero and add examples to the Player page.
+-- Run this file on its own to load Aero and add the Player and Demo tools examples.
 -- loadstring(game:HttpGet("https://raw.githubusercontent.com/hellfixer/CelroUI/refs/heads/main/Aero-Examples.luau"))()
 -- These examples affect the interface only.
 local AERO_URL = "https://raw.githubusercontent.com/hellfixer/CelroUI/refs/heads/main/Aero.luau"
@@ -7,7 +7,7 @@ local function supportsExamples(ui)
     return type(ui) == "table" and ui.Gui ~= nil
         and type(ui.AddDropdown) == "function" and type(ui.AddTextInput) == "function"
         and type(ui.AddColorPicker) == "function" and type(ui.AddKeybind) == "function"
-        and type(ui.SetTabIcon) == "function"
+        and type(ui.SetTabIcon) == "function" and type(ui.AddTab) == "function"
 end
 local UI = env.AeroUI
 if not supportsExamples(UI) then
@@ -16,7 +16,7 @@ if not supportsExamples(UI) then
     local chunk, compileError = loadstring(source, "@Aero.luau")
     assert(chunk, compileError)
     UI = chunk()
-    assert(supportsExamples(UI), "The raw Aero.luau must include the v3.3 controls")
+    assert(supportsExamples(UI), "The raw Aero.luau must include AddTab and the example controls")
 end
 local playerScroll = assert(UI.Gui:FindFirstChild("PlayerScroll", true), "Player panel missing")
 local demoParent = assert(playerScroll:FindFirstChild("LeftColumn"), "Player column missing")
@@ -133,6 +133,18 @@ local keybind = UI:AddKeybind({
     end,
 })
 
+local toolsTab = UI:AddTab({Name = "Demo tools", Icon = "wrench"})
+local tabAction = UI:AddButton({
+    Id = "demo.tab-action",
+    Tab = toolsTab,
+    Text = "A custom Aero tab",
+    Description = "Set Tab to the tab handle or name to add controls here.",
+    ButtonText = "Try it",
+    Callback = function()
+        UI:Notify({Id = "demo.tab-result", Title = "Demo tools", Text = "This button lives on a custom tab."})
+    end,
+})
+
 UI:SetTabIcon("Player", "circle-user-round")
 UI:SetTabIcon("Visuals", "scan-eye")
 UI:SelectTab(2)
@@ -161,6 +173,9 @@ UI:SelectTab(2)
 -- local icons = UI:GetLucideIcons()     -- Lists the bundled icon names.
 -- UI:SetTabIcon("Player", "user")
 -- UI:SetTabIcon("Player", nil)          -- Restores the original icon.
+-- toolsTab:Select()                    -- Also UI:SelectTab("Demo tools").
+-- toolsTab:SetIcon("settings")
+-- toolsTab:SetDisabled(true)
 -- textInput.Value = "Aero label"        -- Set silently.
 -- colorPicker:SetValue("#74BE37")       -- Also accepts Color3.
 -- keybind.Value = Enum.KeyCode.J        -- Set the key silently.
@@ -176,4 +191,5 @@ return {
     Button = action, Toggle = enabled, Slider = slider,
     Dropdown = dropdown, MultiDropdown = multiDropdown,
     TextInput = textInput, ColorPicker = colorPicker, Keybind = keybind,
+    CustomTab = toolsTab, TabButton = tabAction,
 }
